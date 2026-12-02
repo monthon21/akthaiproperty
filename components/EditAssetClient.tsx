@@ -15,6 +15,7 @@ import { usePostcodeLookup } from "@/lib/usePostcodeLookup";
 import MapPickerModal from "@/components/MapPickerModal";
 import SavingModal from "@/components/SavingModal";
 import DealPriceFields from "@/components/DealPriceFields";
+import DownloadPhotosButton from "@/components/DownloadPhotosButton";
 import LandSizeInput from "@/components/LandSizeInput";
 import PlaceNameInput from "@/components/PlaceNameInput";
 import NearbyAutoMatch from "@/components/NearbyAutoMatch";
@@ -1223,6 +1224,8 @@ export default function EditAssetClient({ asset }: EditAssetClientProps) {
                 อัพโหลดรูปได้หลายไฟล์ — ต้องเลือก Feature Image 1 รูปก่อนบันทึก
               </p>
               <ImageUploader images={images} onChange={setImages} folder={formData.code || "temp"} />
+              {/* for re-posting this listing on other sites (LivingInsider etc.): all photos in one file, cover first */}
+              <DownloadPhotosButton code={formData.code} photos={images} />
             </div>
 
             {/* Buttons */}

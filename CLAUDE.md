@@ -12,7 +12,7 @@ AK Thai Property: a real estate site for buying, selling and renting property in
 
 ```bash
 npm install          # .npmrc sets legacy-peer-deps; postinstall runs `prisma generate`
-npm run dev          # dev server on :3000
+npm run dev          # dev server on :4444
 npm run build        # production build (also the main type check)
 npm run lint         # eslint (flat config, eslint-config-next)
 npx prisma generate  # after editing prisma/schema.prisma

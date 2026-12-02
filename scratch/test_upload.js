@@ -18,7 +18,7 @@ async function testUpload() {
   console.log('Sending request to /api/upload...');
   
   try {
-    const res = await fetch('http://localhost:3000/api/upload', {
+    const res = await fetch('http://localhost:4444/api/upload', {
       method: 'POST',
       body: formData
     });

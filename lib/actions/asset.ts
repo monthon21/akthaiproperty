@@ -767,3 +767,16 @@ export async function searchLandlordsAction(query: string) {
     };
   }
 }
+
+// All photos of one listing, in gallery order — for "Photos (ZIP)" on the manage table,
+// which only loads the cover photo per row.
+export async function getAssetImagesAction(assetId: string) {
+  const session = await auth();
+  if (!session) return { success: false as const, images: [] };
+  const images = await prisma.assetImage.findMany({
+    where: { assetId },
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    select: { imageUrl: true, isFeature: true },
+  });
+  return { success: true as const, images };
+}

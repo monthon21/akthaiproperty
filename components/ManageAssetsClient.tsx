@@ -5,9 +5,10 @@ import { DATE_LOCALE, formatThaiPhone } from "@/lib/format";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { deleteAssetAction, toggleAssetAvailabilityAction, toggleAssetRecommendationAction } from "@/lib/actions/asset";
-import { Eye, Edit, Trash2, CalendarDays, ClipboardCheck, UserRound, FileText } from "lucide-react";
+import { deleteAssetAction, getAssetImagesAction, toggleAssetAvailabilityAction, toggleAssetRecommendationAction } from "@/lib/actions/asset";
+import { Eye, Edit, Trash2, CalendarDays, ClipboardCheck, UserRound, FileText, Download } from "lucide-react";
 import RowActionsMenu from "@/components/RowActionsMenu";
+import { downloadPhotosZip } from "@/lib/photoZip";
 
 const formatNumberWithCommas = (value: string) => {
   const clean = value.replace(/[^0-9]/g, "");
@@ -57,6 +58,31 @@ const ASSET_TYPE_GROUPS: { label: string; types: string[] }[] = [
 ];
 
 export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin = false }: { initialAssets: any[], currentLang: string, isAdmin?: boolean }) {
+  // "Export photos" in the row menu: progress / result shown in a small bar at the bottom of the screen
+  const [zipStatus, setZipStatus] = useState<{ busy: boolean; text: string } | null>(null);
+  const downloadPhotos = async (asset: { id: string; code: string }) => {
+    // the table only carries the cover photo, so fetch every photo of this listing first
+    setZipStatus({ busy: true, text: `กำลังโหลดรายการรูปทรัพย์ ${asset.code}...` });
+    const { images: photos } = await getAssetImagesAction(asset.id).catch(() => ({ images: [] as { imageUrl: string; isFeature: boolean }[] }));
+    if (photos.length === 0) {
+      setZipStatus({ busy: false, text: `ทรัพย์ ${asset.code} ไม่มีรูป` });
+      setTimeout(() => setZipStatus((cur) => (cur && !cur.busy ? null : cur)), 6000);
+      return;
+    }
+    setZipStatus({ busy: true, text: `กำลังรวมรูปทรัพย์ ${asset.code} 0/${photos.length}...` });
+    const { saved, failed } = await downloadPhotosZip(asset.code, photos, (done, total) =>
+      setZipStatus({ busy: true, text: `กำลังรวมรูปทรัพย์ ${asset.code} ${done}/${total}...` })
+    );
+    setZipStatus({
+      busy: false,
+      text:
+        saved === 0
+          ? `ดาวน์โหลดรูปทรัพย์ ${asset.code} ไม่สำเร็จ`
+          : `บันทึก ${asset.code}-photos.zip แล้ว (${saved} รูป${failed ? `, ดึงไม่ได้ ${failed} รูป` : ""})`,
+    });
+    setTimeout(() => setZipStatus((cur) => (cur && !cur.busy ? null : cur)), 6000);
+  };
+
   const router = useRouter();
   const [assets, setAssets] = useState(initialAssets);
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
@@ -439,6 +465,12 @@ export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin
                           { label: "View", Icon: Eye, href: `/${currentLang}/property/list/${asset.code || asset.id}`, newTab: true },
                           { label: "Edit", Icon: Edit, href: `/${currentLang}/edit/${asset.code || asset.id}` },
                           { label: "Checklist", Icon: ClipboardCheck, href: `/${currentLang}/edit/${asset.code || asset.id}/checklist` },
+                          {
+                            label: "Export photos",
+                            Icon: Download,
+                            disabled: !asset.images?.length || zipStatus?.busy,
+                            onSelect: () => downloadPhotos(asset),
+                          },
                           ...(isAdmin ? [{ label: "Documents", Icon: FileText, href: `/${currentLang}/manage/documents/broker-appointment?asset=${asset.code}` }] : []),
                           asset.landlordId
                             ? { label: "Landlord Info", Icon: UserRound, href: `/${currentLang}/manage/landlord/edit/${asset.landlordId}`, disabled: !isAdmin, hint: isAdmin ? undefined : "เฉพาะแอดมิน" }
@@ -455,6 +487,11 @@ export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin
         </table>
       </div>
     </div>
+      {zipStatus && (
+        <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[70] max-w-[90vw] px-5 py-3 rounded-full bg-[#0A192F] border border-accent/40 shadow-2xl text-sm font-bold text-accent whitespace-nowrap">
+          {zipStatus.text}
+        </div>
+      )}
     </div>
   );
 }
