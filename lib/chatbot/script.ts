@@ -11,10 +11,34 @@ export type ChatLang = "th" | "en" | "zh";
 export type L = Record<ChatLang, string>;
 
 export interface SearchCriteria {
+  deal?: "sell" | "rent"; // default sell
   propertyType?: string; // AssetType value, or undefined for all
   minPrice?: number;
   maxPrice?: number;
+  /** target area: same district first, then same province */
+  district?: string;
+  province?: string;
+  /** don't suggest the property the customer is already looking at */
+  excludeCode?: string;
+  /** "close to this property's price": ±NEAR_PRICE_RANGE around refPrice */
+  near?: boolean;
+  refPrice?: number;
 }
+
+/** "Close to this price" means within ±20%. */
+export const NEAR_PRICE_RANGE = 0.2;
+
+/** What a customer can ask about one property. */
+export type AskKey =
+  | "status" // available? / price
+  | "bedrooms"
+  | "bathrooms"
+  | "size"
+  | "parking"
+  | "floors"
+  | "specs" // all of the above
+  | "location"
+  | "similar"; // other properties in this area within budget
 
 export interface ChatOption {
   label: L;
@@ -24,8 +48,10 @@ export interface ChatOption {
   href?: string;
   /** merged into the search criteria when picked */
   search?: SearchCriteria;
-  /** look up this property code (status + price) */
+  /** look up this property code */
   lookupCode?: string;
+  /** what to answer about it (default: status + price) */
+  ask?: AskKey[];
 }
 
 export interface ChatNode {
@@ -66,7 +92,7 @@ export const MENU_OPTIONS: ChatOption[] = [
   { label: { th: "เอกสารที่ต้องเตรียม", en: "Documents needed", zh: "所需文件" }, next: "docs" },
   { label: { th: "ก่อนซื้อควรตรวจอะไร", en: "What to check before buying", zh: "购买前要检查什么" }, next: "inspect" },
   { label: { th: "ชาวต่างชาติซื้อได้ไหม", en: "Can foreigners buy?", zh: "外国人可以买吗？" }, next: "foreigner" },
-  { label: { th: "🔎 ค้นหาบ้านขาย", en: "🔎 Find a home for sale", zh: "🔎 搜索出售房源" }, next: "search_type" },
+  { label: { th: "🔎 หาทรัพย์ตามงบ (ซื้อ/เช่า)", en: "🔎 Find a property by budget", zh: "🔎 按预算找房（买/租）" }, next: "search_deal" },
   TALK_TO_STAFF,
 ];
 
@@ -99,6 +125,19 @@ export const NODES: Record<string, ChatNode> = {
       },
     ],
     options: MENU_OPTIONS,
+  },
+
+  /** the full topic list ("คำถามอื่นๆ" from a page-specific menu) */
+  menu_all: {
+    id: "menu_all",
+    messages: [
+      {
+        th: "เลือกหัวข้อที่อยากทราบได้เลยครับ",
+        en: "Pick a topic:",
+        zh: "请选择您想了解的主题：",
+      },
+    ],
+    options: [...MENU_OPTIONS], // a copy, so it is never swapped for page questions
   },
 
   steps: {
@@ -202,7 +241,7 @@ export const NODES: Record<string, ChatNode> = {
       },
     ],
     options: [
-      { label: { th: "🔎 ค้นหาบ้านขาย", en: "🔎 Find a home for sale", zh: "🔎 搜索出售房源" }, next: "search_type" },
+      { label: { th: "🔎 หาทรัพย์ตามงบ (ซื้อ/เช่า)", en: "🔎 Find a property by budget", zh: "🔎 按预算找房（买/租）" }, next: "search_deal" },
       TALK_TO_STAFF,
       BACK_TO_MENU,
     ],
@@ -246,15 +285,32 @@ export const NODES: Record<string, ChatNode> = {
     options: [TALK_TO_STAFF, BACK_TO_MENU],
   },
 
-  // ---------- Property search flow ----------
-  search_type: {
-    id: "search_type",
-    keywords: ["หาบ้าน", "ค้นหา", "บ้านขาย", "คอนโด", "ทาวน์", "ที่ดิน", "search", "find", "for sale", "搜索", "找房", "出售"],
+  // ---------- Property search flow: buy/rent -> type -> budget -> results ----------
+  // (from a listing page, "similar" skips these: it uses that listing's deal, type and area)
+  search_deal: {
+    id: "search_deal",
+    keywords: ["หาบ้าน", "หาทรัพย์", "ค้นหา", "บ้านขาย", "บ้านเช่า", "คอนโด", "ทาวน์", "search", "find", "for sale", "for rent", "搜索", "找房", "出售", "出租"],
     messages: [
       {
-        th: "มาหาบ้านกันครับ 🏡 สนใจทรัพย์ประเภทไหน?",
-        en: "Let's find you a home 🏡 What type of property?",
-        zh: "我们来找房吧 🏡 您对哪种类型感兴趣？",
+        th: "มาหาทรัพย์กันครับ 🏡 สนใจซื้อหรือเช่าครับ?",
+        en: "Let's find you a place 🏡 Buying or renting?",
+        zh: "我们来找房吧 🏡 您想买还是租？",
+      },
+    ],
+    options: [
+      { label: { th: "ซื้อ", en: "Buy", zh: "购买" }, next: "search_type", search: { deal: "sell" } },
+      { label: { th: "เช่า", en: "Rent", zh: "租赁" }, next: "search_type", search: { deal: "rent" } },
+      BACK_TO_MENU,
+    ],
+  },
+
+  search_type: {
+    id: "search_type",
+    messages: [
+      {
+        th: "สนใจทรัพย์ประเภทไหนครับ?",
+        en: "What type of property?",
+        zh: "您对哪种类型感兴趣？",
       },
     ],
     options: [
@@ -267,13 +323,14 @@ export const NODES: Record<string, ChatNode> = {
     ],
   },
 
+  /** budget for buying (the widget swaps in search_budget_rent when renting) */
   search_budget: {
     id: "search_budget",
     messages: [
       {
-        th: "งบประมาณประมาณเท่าไหร่ครับ?",
-        en: "What's your budget?",
-        zh: "您的预算大约是多少？",
+        th: "งบที่สะดวกประมาณเท่าไรครับ?",
+        en: "What budget works for you?",
+        zh: "您方便的预算大约是多少？",
       },
     ],
     options: [
@@ -285,12 +342,30 @@ export const NODES: Record<string, ChatNode> = {
     ],
   },
 
+  search_budget_rent: {
+    id: "search_budget_rent",
+    messages: [
+      {
+        th: "ค่าเช่าต่อเดือนที่สะดวกประมาณเท่าไรครับ?",
+        en: "What monthly rent works for you?",
+        zh: "您方便的月租大约是多少？",
+      },
+    ],
+    options: [
+      { label: { th: "ไม่เกิน 10,000", en: "Up to 10,000", zh: "1 万以内" }, next: "search_results", search: { minPrice: undefined, maxPrice: 10_000 } },
+      { label: { th: "10,000–20,000", en: "10,000–20,000", zh: "1–2 万" }, next: "search_results", search: { minPrice: 10_000, maxPrice: 20_000 } },
+      { label: { th: "20,000–50,000", en: "20,000–50,000", zh: "2–5 万" }, next: "search_results", search: { minPrice: 20_000, maxPrice: 50_000 } },
+      { label: { th: "มากกว่า 50,000", en: "Over 50,000", zh: "5 万以上" }, next: "search_results", search: { minPrice: 50_000, maxPrice: undefined } },
+      { label: { th: "ไม่จำกัดงบ", en: "No limit", zh: "不限预算" }, next: "search_results", search: { minPrice: undefined, maxPrice: undefined } },
+    ],
+  },
+
   search_results: {
     id: "search_results",
     runSearch: true,
     messages: [],
     options: [
-      { label: { th: "ค้นหาใหม่", en: "Search again", zh: "重新搜索" }, next: "search_type" },
+      { label: { th: "ค้นหาใหม่", en: "Search again", zh: "重新搜索" }, next: "search_deal" },
       TALK_TO_STAFF,
       BACK_TO_MENU,
     ],
@@ -373,20 +448,170 @@ export const STATUS_TEXT = {
     en: "I couldn't find property code {code} 🙏 Please check the code, or send the listing link/photo to our team on LINE.",
     zh: "未找到房源编号 {code} 🙏 请核对编号，或通过 LINE 把房源链接/图片发给我们的团队。",
   },
-  thisProperty: {
-    th: "ทรัพย์นี้ยังว่างไหม / ราคาเท่าไร",
-    en: "Is this property available? / Price",
-    zh: "这个房源还在吗？/ 价格",
-  },
   viewListing: { th: "ดูรายละเอียดทรัพย์", en: "View listing", zh: "查看房源详情" },
   bookViewing: { th: "นัดดูทรัพย์", en: "Book a viewing", zh: "预约看房" },
   otherCode: { th: "เช็ครหัสอื่น", en: "Check another code", zh: "查询其他编号" },
   findSimilar: { th: "🔎 หาทรัพย์อื่น", en: "🔎 Find other properties", zh: "🔎 找其他房源" },
+  /** shown when the customer is on (or moves to) a listing page */
+  viewing: {
+    th: "เห็นว่ากำลังดูทรัพย์รหัส {code} อยู่ ถามเรื่องทรัพย์นี้ได้เลยครับ 😊",
+    en: "I see you're looking at property {code}. Ask me anything about it 😊",
+    zh: "您正在浏览房源 {code}，有关这个房源的问题都可以问我 😊",
+  },
+  viewingBadge: { th: "กำลังดู: รหัส {code}", en: "Viewing: {code}", zh: "正在浏览：{code}" },
+  /** added to the contact reply so staff know which property */
+  handoff: {
+    th: "แจ้งทีมงานว่าสนใจรหัส {code} ได้เลยครับ ถ้ากดแชท LINE ผมใส่รหัสไว้ในข้อความให้แล้ว",
+    en: "Mention code {code} to our team. If you tap LINE, I've already put the code in the message.",
+    zh: "请告诉工作人员您感兴趣的编号 {code}。点击 LINE 时，我已把编号填入消息中。",
+  },
+  /** pre-filled message sent to LINE / the contact form */
+  handoffMessage: {
+    th: "สวัสดีครับ/ค่ะ สนใจทรัพย์รหัส {code}\n{url}",
+    en: "Hello, I'm interested in property {code}\n{url}",
+    zh: "您好，我对房源 {code} 感兴趣\n{url}",
+  },
 } satisfies Record<string, L>;
 
 export function fill(template: string, vars: Record<string, string>) {
   return template.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
 }
+
+/**
+ * Main questions shown first, depending on the page the customer is on.
+ * Used wherever a node offers MENU_OPTIONS (welcome, main menu, fallback).
+ * `section` is the path part after /{lang}/, e.g. "property", "loan", "buy".
+ */
+export const PAGE_QUESTIONS = {
+  isAvailable: { th: "ทรัพย์นี้ยังว่างไหม?", en: "Is this property still available?", zh: "这个房源还在吗？" },
+  price: { th: "ราคาเท่าไร?", en: "How much is it?", zh: "价格多少？" },
+  bookViewing: { th: "นัดดูทรัพย์นี้", en: "Book a viewing", zh: "预约看这个房源" },
+  monthly: { th: "ผ่อนเดือนละเท่าไร / สินเชื่อ", en: "Monthly payment / loans", zh: "月供多少 / 贷款" },
+  specs: { th: "ห้องนอน / ห้องน้ำ / พื้นที่ / ที่จอดรถ", en: "Bedrooms / bathrooms / size / parking", zh: "卧室 / 卫生间 / 面积 / 车位" },
+  location: { th: "พิกัด / ทำเล", en: "Location / neighbourhood", zh: "位置 / 周边" },
+  similar: { th: "ทรัพย์อื่นในทำเลนี้ตามงบ", en: "Others in this area, within budget", zh: "同区域其他房源（按预算）" },
+  more: { th: "คำถามอื่นๆ", en: "Other questions", zh: "其他问题" },
+  teaser: {
+    th: "ทรัพย์ {code} ยังว่างไหม? ราคาเท่าไร? ถามได้เลย 💬",
+    en: "Is {code} still available? How much? Ask me 💬",
+    zh: "{code} 还在吗？价格多少？问我吧 💬",
+  },
+} satisfies Record<string, L>;
+
+export function primaryOptions(section: string | undefined, pageCode: string | null): ChatOption[] {
+  if (pageCode) {
+    return [
+      { label: PAGE_QUESTIONS.isAvailable, lookupCode: pageCode },
+      { label: PAGE_QUESTIONS.price, lookupCode: pageCode },
+      { label: PAGE_QUESTIONS.specs, lookupCode: pageCode, ask: ["specs"] },
+      { label: PAGE_QUESTIONS.location, lookupCode: pageCode, ask: ["location"] },
+      { label: PAGE_QUESTIONS.similar, lookupCode: pageCode, ask: ["similar"] },
+      { label: PAGE_QUESTIONS.bookViewing, next: "contact" },
+      { label: PAGE_QUESTIONS.monthly, next: "loan" },
+      { label: PAGE_QUESTIONS.more, next: "menu_all" },
+    ];
+  }
+  const firstOn: Record<string, string[]> = {
+    loan: ["loan", "docs", "costs"],
+    buy: ["search_deal", "ask_code", "steps"],
+    rent: ["search_deal", "ask_code"],
+  };
+  const first = firstOn[section ?? ""];
+  if (!first) return MENU_OPTIONS;
+  return [...MENU_OPTIONS].sort((a, b) => {
+    const ia = first.indexOf(a.next ?? ""), ib = first.indexOf(b.next ?? "");
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+}
+
+/**
+ * Typed words that ask about one property. "status" is not here: it is decided by
+ * matchNode (ask_code), whose low weight keeps "ค่าโอนเท่าไหร่" on the costs answer.
+ */
+export const ASK_KEYWORDS: Record<Exclude<AskKey, "status">, string[]> = {
+  bedrooms: ["ห้องนอน", "นอนกี่", "bedroom", "卧室"],
+  bathrooms: ["ห้องน้ำ", "bathroom", "toilet", "卫生间", "浴室", "厕所"],
+  size: ["พื้นที่ใช้สอย", "ขนาด", "กี่ตร", "ตร.ม", "ตารางเมตร", "ตร.วา", "ตารางวา", "เนื้อที่", "กี่ไร่", "sqm", "size", "面积", "多大"],
+  parking: ["จอดรถ", "ที่จอด", "กี่คัน", "parking", "停车", "车位"],
+  floors: ["กี่ชั้น", "ชั้นที่", "floors", "storey", "几层", "楼层"],
+  specs: ["สเปค", "สเป็ค", "รายละเอียด", "ข้อมูลทรัพย์", "details", "spec", "详情", "详细"],
+  location: ["พิกัด", "ทำเล", "ที่ตั้ง", "อยู่ที่ไหน", "อยู่ไหน", "แถวไหน", "ตรงไหน", "แผนที่", "โลเคชั่น", "ใกล้อะไร", "location", "where", "map", "address", "nearby", "位置", "地址", "在哪", "地图", "附近"],
+  similar: ["ทรัพย์อื่น", "หลังอื่น", "ห้องอื่น", "ใกล้เคียง", "แนะนำทรัพย์", "ตัวเลือกอื่น", "other propert", "similar", "recommend", "其他房源", "推荐", "类似"],
+};
+
+export function detectAsks(text: string): AskKey[] {
+  const q = text.toLowerCase();
+  const found = (Object.keys(ASK_KEYWORDS) as (keyof typeof ASK_KEYWORDS)[]).filter((k) =>
+    ASK_KEYWORDS[k].some((kw) => q.includes(kw.toLowerCase()))
+  );
+  // "other properties in this area" mentions the area too: that's a similar-search, not a location question
+  return found.includes("similar") ? ["similar"] : found;
+}
+
+/** Lines for property facts ({n} = value). */
+export const DETAIL_TEXT = {
+  header: { th: "รหัส {code}\n{title}", en: "Code {code}\n{title}", zh: "编号 {code}\n{title}" },
+  bedrooms: { th: "🛏 ห้องนอน {n} ห้อง", en: "🛏 {n} bedroom(s)", zh: "🛏 卧室 {n} 间" },
+  bathrooms: { th: "🛁 ห้องน้ำ {n} ห้อง", en: "🛁 {n} bathroom(s)", zh: "🛁 卫生间 {n} 间" },
+  maidRooms: { th: "🧹 ห้องแม่บ้าน {n} ห้อง", en: "🧹 {n} maid's room(s)", zh: "🧹 佣人房 {n} 间" },
+  floors: { th: "🏠 {n} ชั้น", en: "🏠 {n} floor(s)", zh: "🏠 {n} 层" },
+  unitFloor: { th: "🏢 ห้องอยู่ชั้น {n}", en: "🏢 Unit on floor {n}", zh: "🏢 位于 {n} 楼" },
+  usableArea: { th: "📐 พื้นที่ใช้สอย {n} ตร.ม.", en: "📐 Usable area {n} sq.m.", zh: "📐 使用面积 {n} 平方米" },
+  landSize: { th: "🌳 ขนาดที่ดิน {n}", en: "🌳 Land {n}", zh: "🌳 土地面积 {n}" },
+  parking: { th: "🚗 จอดรถได้ {n} คัน", en: "🚗 Parking for {n} car(s)", zh: "🚗 可停 {n} 辆车" },
+  // shown when the listing doesn't have that fact filled in
+  missingBedrooms: { th: "🛏 ห้องนอน: ไม่ได้ระบุไว้", en: "🛏 Bedrooms: not specified", zh: "🛏 卧室：未注明" },
+  missingBathrooms: { th: "🛁 ห้องน้ำ: ไม่ได้ระบุไว้", en: "🛁 Bathrooms: not specified", zh: "🛁 卫生间：未注明" },
+  missingSize: { th: "📐 ขนาดพื้นที่: ไม่ได้ระบุไว้", en: "📐 Size: not specified", zh: "📐 面积：未注明" },
+  missingParking: { th: "🚗 ที่จอดรถ: ไม่ได้ระบุไว้", en: "🚗 Parking: not specified", zh: "🚗 车位：未注明" },
+  missingFloors: { th: "🏠 จำนวนชั้น: ไม่ได้ระบุไว้", en: "🏠 Floors: not specified", zh: "🏠 层数：未注明" },
+  missingNote: {
+    th: "ข้อที่ไม่ได้ระบุ สอบถามทีมงานได้เลยครับ",
+    en: "For anything not specified, please ask our team.",
+    zh: "未注明的信息请咨询我们的团队。",
+  },
+  location: { th: "📍 ทำเล: {n}", en: "📍 Location: {n}", zh: "📍 位置：{n}" },
+  project: { th: "🏘 โครงการ: {n}", en: "🏘 Project: {n}", zh: "🏘 项目：{n}" },
+  noLocation: { th: "📍 ทำเล: ไม่ได้ระบุไว้", en: "📍 Location: not specified", zh: "📍 位置：未注明" },
+  nearbyTitle: { th: "สถานที่ใกล้เคียง:", en: "Nearby:", zh: "附近地点：" },
+  openMap: { th: "📍 เปิดแผนที่ Google Maps", en: "📍 Open in Google Maps", zh: "📍 在 Google 地图中打开" },
+} satisfies Record<string, L>;
+
+/** Replies for "other properties in this area within budget". */
+export const SIMILAR_TEXT = {
+  intro: {
+    th: "จะหา{type}{deal}ใน{area}ให้ครับ",
+    en: "I'll look for {type} {deal} in {area}.",
+    zh: "我来帮您找{area}{deal}的{type}。",
+  },
+  dealSell: { th: "ขาย", en: "for sale", zh: "出售" },
+  dealRent: { th: "ให้เช่า", en: "for rent", zh: "出租" },
+  anyType: { th: "ทรัพย์", en: "properties", zh: "房源" },
+  nearPrice: { th: "ใกล้เคียงราคาทรัพย์นี้ (±20%)", en: "Close to this price (±20%)", zh: "与此房源价格接近（±20%）" },
+  foundDistrict: { th: "เจอ {n} รายการในย่าน{area}ครับ", en: "Found {n} in {area}.", zh: "在{area}找到 {n} 个房源。" },
+  foundProvince: {
+    th: "ใน{district}ยังไม่มีที่ตรงงบ แต่เจอใน{province} {n} รายการครับ",
+    en: "Nothing in {district} matches yet, but I found {n} in {province}.",
+    zh: "{district}暂无符合预算的房源，但在{province}找到 {n} 个。",
+  },
+  perMonth: { th: "บาท/เดือน", en: "THB/month", zh: "泰铢/月" },
+} satisfies Record<string, L>;
+
+/** Names of property types, for "จะหาบ้านเดี่ยวใน..." */
+export const TYPE_NAMES: Record<string, L> = {
+  DETACHED_HOUSE: { th: "บ้านเดี่ยว", en: "detached houses", zh: "独栋别墅" },
+  TOWNHOUSE: { th: "ทาวน์เฮาส์", en: "townhouses", zh: "联排别墅" },
+  SEMI_DETACHED: { th: "บ้านแฝด", en: "semi-detached houses", zh: "双拼别墅" },
+  VILLA: { th: "วิลล่า", en: "villas", zh: "别墅" },
+  FACTORY: { th: "โรงงาน", en: "factories", zh: "工厂" },
+  WAREHOUSE: { th: "โกดัง", en: "warehouses", zh: "仓库" },
+  OFFICE: { th: "ออฟฟิศ", en: "offices", zh: "办公室" },
+  RETAIL: { th: "ร้านค้า", en: "shops", zh: "商铺" },
+  LAND: { th: "ที่ดิน", en: "land", zh: "土地" },
+  COMMERCIAL: { th: "อาคารพาณิชย์", en: "commercial buildings", zh: "商业楼" },
+  APARTMENT: { th: "อพาร์ทเม้นท์", en: "apartments", zh: "公寓楼" },
+  CONDO: { th: "คอนโด", en: "condos", zh: "公寓" },
+};
 
 /** Words that just mean hello: answer with the menu. */
 const GREETINGS = ["สวัสดี", "หวัดดี", "hello", "hi", "hey", "你好", "您好"];

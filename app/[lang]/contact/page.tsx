@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -32,6 +32,11 @@ export default function ContactPage() {
     subject: t("contact_page.subject_1"),
     message: ""
   });
+  // Pre-filled by the chatbot, e.g. "สนใจทรัพย์รหัส 26025".
+  useEffect(() => {
+    const prefill = new URLSearchParams(window.location.search).get("message");
+    if (prefill) setFormData((prev) => (prev.message ? prev : { ...prev, message: prefill.slice(0, 1000) }));
+  }, []);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
