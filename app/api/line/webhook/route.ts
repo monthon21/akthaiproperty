@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
         if (ev.message?.type !== "text" || !ev.message.text) {
           await replyText(
             ev.replyToken,
-            "ได้รับแล้วครับ 🙏 เจ้าหน้าที่จะตรวจสอบและตอบกลับเร็วๆ นี้ครับ\nThanks! Our team will get back to you soon."
+            "ได้รับแล้วค่ะ 🙏 เจ้าหน้าที่จะตรวจสอบและตอบกลับเร็วๆ นี้นะคะ\nThanks! Our team will get back to you soon."
           );
           return;
         }
