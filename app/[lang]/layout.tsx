@@ -19,6 +19,7 @@ export const metadata: Metadata = {
 };
 
 import StickyContact from "@/components/StickyContact";
+import ChatbotWidget from "@/components/ChatbotWidget";
 
 export default async function RootLayout({
   children,
@@ -33,6 +34,7 @@ export default async function RootLayout({
       <body className="min-h-full flex flex-col bg-[#0A192F]">
         {children}
         <StickyContact />
+        <ChatbotWidget />
       </body>
     </html>
   );

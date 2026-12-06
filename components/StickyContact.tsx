@@ -20,7 +20,7 @@ export default function StickyContact() {
 
 
   return (
-    <div className="fixed bottom-8 right-8 z-50 flex flex-col gap-3 animate-fade-in sm:bottom-10 sm:right-10">
+    <div className="fixed bottom-[104px] right-8 z-50 flex flex-col gap-3 animate-fade-in sm:bottom-[112px] sm:right-10">
       
       {/* Scroll to Top Button */}
       <button 
