@@ -1302,8 +1302,8 @@ export default function PropertyDetailClient({ property, similarProperties }: Pr
 
                     {/* Quick Specs */}
                     <div className="flex gap-3 text-[9px] text-white/50 font-bold uppercase tracking-wider shrink-0">
-                      <span>{simProp.beds} Beds</span>
-                      <span>{simProp.baths} Baths</span>
+                      {simProp.beds ? <span>{simProp.beds} Beds</span> : null}
+                      {simProp.baths ? <span>{simProp.baths} Baths</span> : null}
                       <span>{simProp.sqft} Sqm</span>
                     </div>
                   </div>

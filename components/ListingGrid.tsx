@@ -97,8 +97,8 @@ function mapAssetToProperty(asset: any, lang: string): Property {
         ? (lang === "en" ? "Rent" : lang === "zh" ? "租" : "เช่า") 
         : (lang === "en" ? "Sell" : lang === "zh" ? "售" : "ขาย"),
     category,
-    beds: isIndustrialType(asset.type) ? undefined : asset.noBedroom || 0,
-    baths: isIndustrialType(asset.type) ? undefined : asset.noBathroom || 0,
+    beds: isIndustrialType(asset.type) ? undefined : asset.noBedroom || undefined,
+    baths: isIndustrialType(asset.type) ? undefined : asset.noBathroom || undefined,
     isIndustrial: isIndustrialType(asset.type),
     ceilingHeight: isIndustrialType(asset.type) ? parseSpecs(asset.specs).ceilingHeight : undefined,
     sqft,
@@ -110,12 +110,7 @@ function mapAssetToProperty(asset: any, lang: string): Property {
     parkingLot: asset.parkingLot ? Number(asset.parkingLot) : undefined,
     image: featureImage,
     description: description,
-    facilities: [
-      "ระบบรักษาความปลอดภัย 24 ชม.",
-      "กล้อง CCTV ทั่วโครงการ",
-      "ที่จอดรถส่วนตัว",
-      "สวนสาธารณะ/พื้นที่สีเขียว"
-    ],
+    facilities: [], // cards don't show amenities
     gallery: [featureImage],
     agent: {
       name: "AK Thai Property Office",

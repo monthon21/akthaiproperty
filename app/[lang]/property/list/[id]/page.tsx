@@ -174,8 +174,8 @@ function mapAssetToProperty(asset: any, lang: string): Property {
         ? (lang === "en" ? "Rent" : lang === "zh" ? "租" : "เช่า")
         : (lang === "en" ? "Sell" : lang === "zh" ? "售" : "ขาย"),
     category,
-    beds: isIndustrialType(asset.type) ? undefined : asset.noBedroom || 0,
-    baths: isIndustrialType(asset.type) ? undefined : asset.noBathroom || 0,
+    beds: isIndustrialType(asset.type) ? undefined : asset.noBedroom || undefined,
+    baths: isIndustrialType(asset.type) ? undefined : asset.noBathroom || undefined,
     isIndustrial: isIndustrialType(asset.type),
     specs: isIndustrialType(asset.type) || isCondoType(asset.type) ? formatSpecs(parseSpecs(asset.specs), lang, publicTypeSpecFields(asset.type)) : undefined,
     rentTerms: isRent ? formatSpecs(parseSpecs(asset.specs), lang, RENT_TERM_FIELDS) : undefined,
@@ -201,18 +201,8 @@ function mapAssetToProperty(asset: any, lang: string): Property {
         if (lang === "zh") return item.labelZh || item.label;
         return item.label;
       });
-      if (translated.length > 0) return translated;
-      if (isIndustrialType(asset.type)) return [];
-
-      // Fallback
-      if (lang === "en") return ["24-Hour Security", "CCTV", "Private Parking", "Public Park"];
-      if (lang === "zh") return ["24小时保安", "闭路电视", "私人停车场", "公园"];
-      return [
-        "ระบบรักษาความปลอดภัย 24 ชม.",
-        "กล้อง CCTV ทั่วโครงการ",
-        "ที่จอดรถส่วนตัว",
-        "สวนสาธารณะ/พื้นที่สีเขียว"
-      ];
+      // Show only what was actually ticked; no made-up defaults.
+      return translated;
     })(),
     gallery: galleryUrls,
     agent: {

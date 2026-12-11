@@ -136,16 +136,24 @@ export default async function PropertyCard({ property, lang = "th" }: { property
           </div>
           
           <div className="flex justify-between items-center text-xs font-alt font-bold text-white/50 tracking-wider">
-            <div className="flex items-center gap-1.5" title={dict.property_card.beds}>
-              <Bed className="w-4 h-4 text-accent" />
-              <span>{property.beds}</span>
-            </div>
-            <div className="w-[1px] h-3.5 bg-white/10"></div>
-            <div className="flex items-center gap-1.5" title={dict.property_card.baths}>
-              <Bath className="w-4 h-4 text-accent" />
-              <span>{property.baths}</span>
-            </div>
-            <div className="w-[1px] h-3.5 bg-white/10"></div>
+            {property.beds ? (
+              <>
+                <div className="flex items-center gap-1.5" title={dict.property_card.beds}>
+                  <Bed className="w-4 h-4 text-accent" />
+                  <span>{property.beds}</span>
+                </div>
+                <div className="w-[1px] h-3.5 bg-white/10"></div>
+              </>
+            ) : null}
+            {property.baths ? (
+              <>
+                <div className="flex items-center gap-1.5" title={dict.property_card.baths}>
+                  <Bath className="w-4 h-4 text-accent" />
+                  <span>{property.baths}</span>
+                </div>
+                <div className="w-[1px] h-3.5 bg-white/10"></div>
+              </>
+            ) : null}
             <div className="flex items-center gap-1.5" title="Area">
               <Maximize className="w-4 h-4 text-accent" />
               <span>
