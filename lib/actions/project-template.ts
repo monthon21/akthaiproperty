@@ -1,5 +1,6 @@
 "use server";
 
+import { isSignedIn, LOGIN_REQUIRED } from "@/lib/requireLogin";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 
@@ -80,6 +81,7 @@ export async function getProjectTemplatesListAction() {
 // ── Create ────────────────────────────────────────────────────────────────────
 
 export async function createProjectTemplateAction(data: ProjectTemplateData) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     const template = await prisma.projectTemplate.create({
       data: {
@@ -112,6 +114,7 @@ export async function createProjectTemplateAction(data: ProjectTemplateData) {
 // ── Update ────────────────────────────────────────────────────────────────────
 
 export async function updateProjectTemplateAction(id: number, data: ProjectTemplateData) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     // Delete existing places then recreate (simplest approach)
     await prisma.projectTemplatePlace.deleteMany({ where: { templateId: id } });
@@ -148,6 +151,7 @@ export async function updateProjectTemplateAction(id: number, data: ProjectTempl
 // ── Delete ────────────────────────────────────────────────────────────────────
 
 export async function deleteProjectTemplateAction(id: number) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     await prisma.projectTemplate.delete({ where: { id } });
     revalidatePath("/manage/projects");

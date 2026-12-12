@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import { isSignedIn, LOGIN_REQUIRED } from "@/lib/requireLogin";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
@@ -24,6 +25,10 @@ const s3Client = new S3Client({
 });
 
 export async function POST(request: NextRequest) {
+  if (!(await isSignedIn())) {
+    return NextResponse.json({ success: false, error: LOGIN_REQUIRED }, { status: 401 });
+  }
+
   try {
     const formData = await request.formData();
     const file = formData.get("file") as File | null;

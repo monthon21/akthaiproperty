@@ -1,4 +1,5 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { isSignedIn } from "@/lib/requireLogin";
 import { prisma } from "@/lib/prisma";
 import EditAssetClient from "@/components/EditAssetClient";
 import Navbar from "@/components/Navbar";
@@ -10,6 +11,8 @@ interface PageProps {
 }
 
 export default async function EditAssetPage({ params }: PageProps) {
+  if (!(await isSignedIn())) redirect("/login");
+
   const resolvedParams = await params;
   const assetId = resolvedParams.id;
 

@@ -1,9 +1,11 @@
 "use server";
 
+import { isSignedIn, LOGIN_REQUIRED } from "@/lib/requireLogin";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 
 export async function getBlogPosts() {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     const posts = await prisma.blogPost.findMany({
       orderBy: { createdAt: "desc" },
@@ -44,6 +46,7 @@ export async function getBlogPostBySlug(slug: string) {
 }
 
 export async function createBlogPost(data: any) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     // Use numeric timestamp as slug by default (works across all 3 languages)
     const slug = data.slug && data.slug.trim() ? data.slug.trim() : String(Date.now());
@@ -78,6 +81,7 @@ export async function createBlogPost(data: any) {
 }
 
 export async function updateBlogPost(id: string, data: any) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     const post = await prisma.blogPost.update({
       where: { id },
@@ -107,6 +111,7 @@ export async function updateBlogPost(id: string, data: any) {
 }
 
 export async function deleteBlogPost(id: string) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     await prisma.blogPost.delete({
       where: { id },

@@ -1,5 +1,6 @@
 "use server";
 
+import { isSignedIn, LOGIN_REQUIRED } from "@/lib/requireLogin";
 import { prisma } from "@/lib/prisma";
 import { AssetType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
@@ -61,6 +62,7 @@ export interface AssetInput {
 
 // 1. Create Asset
 export async function createAssetAction(input: AssetInput) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   const {
     id,
     code,
@@ -239,6 +241,7 @@ export async function createAssetAction(input: AssetInput) {
 
 // 2. Update Asset (with automatic price history logging)
 export async function updateAssetAction(id: string, input: AssetInput) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   const {
     code,
     projectName,
@@ -475,6 +478,7 @@ export async function updateAssetAction(id: string, input: AssetInput) {
 
 // 3. Get Asset details
 export async function getAssetAction(id: string) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     const asset = await prisma.asset.findFirst({
       where: {
@@ -522,6 +526,7 @@ export async function getAssetAction(id: string) {
 }
 
 export async function getNextAssetCodeAction() {
+  if (!(await isSignedIn())) return { success: false, code: "" };
   try {
     const currentYear = new Date().getFullYear();
     const yy = currentYear.toString().slice(-2);
@@ -559,6 +564,7 @@ export async function getNextAssetCodeAction() {
 
 // 5. Get all assets for Admin Management
 export async function getAllAssetsAction() {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     const assets = await prisma.asset.findMany({
       orderBy: { createdAt: "desc" },
@@ -624,6 +630,7 @@ export async function toggleAssetAvailabilityAction(
   id: string,
   isAvailable: boolean,
 ) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     const asset = await prisma.asset.findUnique({ where: { id } });
     if (!asset) {
@@ -636,6 +643,7 @@ export async function toggleAssetAvailabilityAction(
       data: { isAvailable },
     });
 
+    revalidatePath("/", "layout");
     return { success: true };
   } catch (error: any) {
     console.error("Error toggling asset availability:", error);
@@ -651,6 +659,7 @@ export async function toggleAssetRecommendationAction(
   id: string,
   isRecommended: boolean,
 ) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   try {
     const asset = await prisma.asset.findUnique({ where: { id } });
     if (!asset) {
@@ -725,11 +734,8 @@ export async function searchAssetSuggestionsAction(query: string) {
         address: true,
         district: true,
         province: true,
-        landlord: {
-          select: {
-            name: true,
-          },
-        },
+        // owner names are private: never send them to visitors
+        landlord: canSearchOwner ? { select: { name: true } } : false,
       },
     });
 
@@ -742,6 +748,7 @@ export async function searchAssetSuggestionsAction(query: string) {
 
 // 10. Search Landlords for Owner autocomplete suggestions
 export async function searchLandlordsAction(query: string) {
+  if (!(await isSignedIn())) return { success: false, error: LOGIN_REQUIRED };
   if (!query || query.length < 2) return { success: true, landlords: [] };
 
   try {
