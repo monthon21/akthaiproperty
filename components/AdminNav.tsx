@@ -12,6 +12,8 @@ import {
   FileSignature,
   Plus,
   LayoutGrid,
+  UserCog,
+  FileSpreadsheet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -20,6 +22,7 @@ interface MenuItem {
   label: string;
   Icon: LucideIcon;
   primary?: boolean;
+  adminOnly?: boolean; // the page itself also sends non-admins away
 }
 
 const ASSETS: MenuItem = { path: "/manage", label: "ทรัพย์สิน", Icon: LayoutGrid };
@@ -32,8 +35,34 @@ const MENU: MenuItem[] = [
   { path: "/manage/places", label: "สถานที่ใกล้เคียง", Icon: MapPin },
   { path: "/manage/inbox", label: "ข้อความ", Icon: Mail },
   { path: "/manage/blog", label: "บล็อก", Icon: Newspaper },
+  { path: "/manage/users", label: "ผู้ใช้งาน", Icon: UserCog, adminOnly: true },
   { path: "/myprofile", label: "โปรไฟล์", Icon: UserRound },
 ];
+
+/** Sent by the "Export Excel" tile; ManageAssetsClient owns the filtered rows and answers it */
+export const EXPORT_ASSETS_EVENT = "ak:export-assets";
+
+const tileClass = (primary?: boolean) =>
+  `group flex flex-col items-center justify-center gap-2 rounded-2xl border px-1 py-3 sm:py-5 lg:w-28 transition-all active:scale-95 cursor-pointer ${
+    primary
+      ? "bg-accent border-accent text-primary-dark shadow-lg shadow-accent/20 hover:bg-accent-dark"
+      : "bg-white/[0.03] border-white/10 text-white/70 hover:text-white hover:border-accent/50 hover:bg-accent/5"
+  }`;
+
+function TileContent({ label, Icon, primary }: Pick<MenuItem, "label" | "Icon" | "primary">) {
+  return (
+    <>
+      <span
+        className={`flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 rounded-xl transition-colors ${
+          primary ? "bg-primary-dark/10" : "bg-accent/10 text-accent group-hover:bg-accent/20"
+        }`}
+      >
+        <Icon className="w-5 h-5 sm:w-6 sm:h-6" strokeWidth={1.8} />
+      </span>
+      <span className="text-[10px] sm:text-xs font-bold leading-tight text-center sm:whitespace-nowrap">{label}</span>
+    </>
+  );
+}
 
 function isActive({ path }: MenuItem, pathname: string) {
   // "ทรัพย์สิน" covers the asset list and the asset edit page, not the other /manage/* sections
@@ -43,10 +72,10 @@ function isActive({ path }: MenuItem, pathname: string) {
 
 /**
  * Admin navigation shared by every admin page.
- *  - variant "grid": 4×2 icon tiles (Asset Management home)
+ *  - variant "grid": 5×2 icon tiles, the last one exports the asset table to Excel (Asset Management home)
  *  - variant "bar" : compact tab bar with the current page highlighted (all other admin pages)
  */
-export default function AdminNav({ variant = "bar" }: { variant?: "grid" | "bar" }) {
+export default function AdminNav({ variant = "bar", isAdmin = false }: { variant?: "grid" | "bar"; isAdmin?: boolean }) {
   const params = useParams();
   const lang = (params?.lang as string) || "th";
   const fullPath = usePathname() || "";
@@ -54,27 +83,20 @@ export default function AdminNav({ variant = "bar" }: { variant?: "grid" | "bar"
 
   if (variant === "grid") {
     return (
-      <nav aria-label="เมนูผู้ดูแล" className="grid grid-cols-4 gap-2 sm:gap-3 w-full lg:w-auto shrink-0">
-        {MENU.map(({ path, label, Icon, primary }) => (
-          <Link
-            key={path}
-            href={`/${lang}${path}`}
-            className={`group flex flex-col items-center justify-center gap-2 rounded-2xl border px-1.5 py-3 sm:py-5 lg:w-32 transition-all active:scale-95 ${
-              primary
-                ? "bg-accent border-accent text-primary-dark shadow-lg shadow-accent/20 hover:bg-accent-dark"
-                : "bg-white/[0.03] border-white/10 text-white/70 hover:text-white hover:border-accent/50 hover:bg-accent/5"
-            }`}
-          >
-            <span
-              className={`flex items-center justify-center w-10 h-10 sm:w-12 sm:h-12 rounded-xl transition-colors ${
-                primary ? "bg-primary-dark/10" : "bg-accent/10 text-accent group-hover:bg-accent/20"
-              }`}
-            >
-              <Icon className="w-5 h-5 sm:w-6 sm:h-6" strokeWidth={1.8} />
-            </span>
-            <span className="text-[10px] sm:text-xs font-bold leading-tight text-center sm:whitespace-nowrap">{label}</span>
+      <nav aria-label="เมนูผู้ดูแล" className="grid grid-cols-5 gap-1.5 sm:gap-3 w-full lg:w-auto shrink-0">
+        {MENU.filter((item) => isAdmin || !item.adminOnly).map(({ path, label, Icon, primary }) => (
+          <Link key={path} href={`/${lang}${path}`} className={tileClass(primary)}>
+            <TileContent label={label} Icon={Icon} primary={primary} />
           </Link>
         ))}
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event(EXPORT_ASSETS_EVENT))}
+          title="ดาวน์โหลดรายการที่แสดงในตารางเป็นไฟล์ Excel"
+          className={tileClass()}
+        >
+          <TileContent label="Export Excel" Icon={FileSpreadsheet} />
+        </button>
       </nav>
     );
   }

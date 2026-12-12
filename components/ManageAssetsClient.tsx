@@ -1,14 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DATE_LOCALE, formatThaiPhone } from "@/lib/format";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { deleteAssetAction, getAssetImagesAction, toggleAssetAvailabilityAction, toggleAssetRecommendationAction } from "@/lib/actions/asset";
-import { Eye, Edit, Trash2, CalendarDays, ClipboardCheck, UserRound, FileText, Download } from "lucide-react";
+import { Eye, Edit, Trash2, CalendarDays, ClipboardCheck, UserRound, FileText, Download, SlidersHorizontal, ChevronDown } from "lucide-react";
+import { EXPORT_ASSETS_EVENT } from "@/components/AdminNav";
 import RowActionsMenu from "@/components/RowActionsMenu";
 import { downloadPhotosZip } from "@/lib/photoZip";
+import { buildXlsx, type SheetColumn } from "@/lib/xlsx";
 
 const formatNumberWithCommas = (value: string) => {
   const clean = value.replace(/[^0-9]/g, "");
@@ -57,6 +59,84 @@ const ASSET_TYPE_GROUPS: { label: string; types: string[] }[] = [
   { label: "ที่ดินและอื่นๆ", types: ["LAND", "OTHER"] },
 ];
 
+/** Advanced search: "at least this many" for room counts, a range for sizes */
+const EMPTY_ADVANCED = { minBeds: "", minBaths: "", minParking: "", minArea: "", maxArea: "", minLand: "", maxLand: "" };
+
+const COUNT_FILTERS = [
+  { key: "minBeds", label: "ห้องนอน (Beds)", unit: "ห้อง", max: 6 },
+  { key: "minBaths", label: "ห้องน้ำ (Baths)", unit: "ห้อง", max: 6 },
+  { key: "minParking", label: "ที่จอดรถ (Parking)", unit: "คัน", max: 6 },
+] as const;
+
+const SIZE_FILTERS = [
+  { min: "minArea", max: "maxArea", name: "พื้นที่ใช้สอย", unit: "ตร.ม." },
+  { min: "minLand", max: "maxLand", name: "ขนาดที่ดิน", unit: "ตร.วา" },
+] as const;
+
+/** An asset with no recorded value never matches a filter on that value */
+function inRange(value: unknown, min: string, max = "") {
+  const lo = parseFloat(min.replace(/,/g, ""));
+  const hi = parseFloat(max.replace(/,/g, ""));
+  if (isNaN(lo) && isNaN(hi)) return true;
+  const n = Number(value) || 0;
+  return n > 0 && (isNaN(lo) || n >= lo) && (isNaN(hi) || n <= hi);
+}
+
+interface ExportAsset {
+  code: string;
+  title: string;
+  type: string;
+  projectName?: string | null;
+  isAvailable: boolean;
+  isDraft: boolean;
+  isSell: boolean;
+  isRent: boolean;
+  sellPrice?: number | null;
+  loanPrice?: number | null; // rent per month
+  soi?: string | null;
+  road?: string | null;
+  subdistrict?: string | null;
+  district?: string | null;
+  province?: string | null;
+  noBedroom?: number | null;
+  noBathroom?: number | null;
+  landSize?: number | null;
+  usableArea?: number | null;
+  noFloor?: number | null;
+  parkingLot?: number | null;
+  maidRoom?: number | null;
+  facing?: string | null;
+  createdAt: string;
+  landlord?: { name: string } | null;
+}
+
+/** 0 means "not filled in" for these fields, so leave the cell empty */
+const numberOrBlank = (v: unknown) => Number(v) || null;
+
+const exportColumns = (isAdmin: boolean): SheetColumn<ExportAsset>[] => [
+  { header: "รหัส", width: 10, value: (a) => a.code },
+  { header: "Available", width: 11, value: (a) => (a.isDraft ? "แบบร่าง" : a.isAvailable ? "Yes" : "No") },
+  { header: "วันที่ลง", width: 12, value: (a) => new Date(a.createdAt) },
+  // owner: private contact details, admins only (same rule as the table)
+  ...(isAdmin ? [{ header: "ชื่อเจ้าของ", width: 24, value: (a: ExportAsset) => a.landlord?.name }] : []),
+  { header: "ชื่อทรัพย์", width: 50, value: (a) => a.title },
+  { header: "โครงการ", width: 26, value: (a) => a.projectName },
+  { header: "ประเภทสินทรัพย์", width: 17, value: (a) => ASSET_TYPE_LABELS[a.type] || a.type },
+  { header: "ขาย", width: 8, value: (a) => (a.isSell ? "Yes" : "No") },
+  { header: "ราคาขาย", width: 14, value: (a) => numberOrBlank(a.sellPrice) },
+  { header: "ให้เช่า", width: 8, value: (a) => (a.isRent ? "Yes" : "No") },
+  { header: "ราคาเช่า/เดือน", width: 15, value: (a) => numberOrBlank(a.loanPrice) },
+  { header: "Location", width: 48, value: (a) => [a.soi, a.road, a.subdistrict, a.district, a.province].filter(Boolean).join(", ") },
+  { header: "Bedroom", width: 10, value: (a) => numberOrBlank(a.noBedroom) },
+  { header: "Bathroom", width: 10, value: (a) => numberOrBlank(a.noBathroom) },
+  { header: "ขนาดที่ดิน (ตร.วา)", width: 18, value: (a) => numberOrBlank(a.landSize) },
+  { header: "พท.ใช้สอย (ตร.ม.)", width: 18, value: (a) => numberOrBlank(a.usableArea) },
+  { header: "จำนวนชั้น", width: 11, value: (a) => numberOrBlank(a.noFloor) },
+  { header: "ที่จอดรถ", width: 10, value: (a) => numberOrBlank(a.parkingLot) },
+  { header: "ห้องแม่บ้าน", width: 12, value: (a) => numberOrBlank(a.maidRoom) },
+  { header: "ทิศ", width: 18, value: (a) => a.facing },
+];
+
 export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin = false }: { initialAssets: any[], currentLang: string, isAdmin?: boolean }) {
   // "Export photos" in the row menu: progress / result shown in a small bar at the bottom of the screen
   const [zipStatus, setZipStatus] = useState<{ busy: boolean; text: string } | null>(null);
@@ -92,11 +172,14 @@ export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin
   const [maxPrice, setMaxPrice] = useState("");
   const [dealType, setDealType] = useState("all");
   const [assetType, setAssetType] = useState("all");
+  const [advanced, setAdvanced] = useState(EMPTY_ADVANCED);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const advancedCount = [advanced.minBeds, advanced.minBaths, advanced.minParking, advanced.minArea || advanced.maxArea, advanced.minLand || advanced.maxLand].filter(Boolean).length;
 
   // Filters take effect when "ค้นหา" is pressed (or Enter), not on every keystroke
-  const EMPTY_FILTERS = { searchQuery: "", minPrice: "", maxPrice: "", dealType: "all", assetType: "all" };
+  const EMPTY_FILTERS = { searchQuery: "", minPrice: "", maxPrice: "", dealType: "all", assetType: "all", ...EMPTY_ADVANCED };
   const [applied, setApplied] = useState(EMPTY_FILTERS);
-  const draft = { searchQuery, minPrice, maxPrice, dealType, assetType };
+  const draft = { searchQuery, minPrice, maxPrice, dealType, assetType, ...advanced };
   const hasDraft = JSON.stringify(draft) !== JSON.stringify(EMPTY_FILTERS);
   const hasApplied = JSON.stringify(applied) !== JSON.stringify(EMPTY_FILTERS);
   const isDirty = JSON.stringify(draft) !== JSON.stringify(applied);
@@ -107,6 +190,7 @@ export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin
     setMaxPrice("");
     setDealType("all");
     setAssetType("all");
+    setAdvanced(EMPTY_ADVANCED);
     setApplied(EMPTY_FILTERS);
   };
 
@@ -146,6 +230,16 @@ export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin
       return false;
     }
 
+    if (
+      !inRange(asset.noBedroom, applied.minBeds) ||
+      !inRange(asset.noBathroom, applied.minBaths) ||
+      !inRange(asset.parkingLot, applied.minParking) ||
+      !inRange(asset.usableArea, applied.minArea, applied.maxArea) ||
+      !inRange(asset.landSize, applied.minLand, applied.maxLand)
+    ) {
+      return false;
+    }
+
     const sellPrice = asset.sellPrice ? Number(asset.sellPrice) : null;
 
     if (minPrice.trim()) {
@@ -163,6 +257,25 @@ export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin
     }
 
     return true;
+  });
+
+  // Exports the rows the table shows now, in the same order
+  const exportExcel = () => {
+    const url = URL.createObjectURL(buildXlsx("ทรัพย์", exportColumns(isAdmin), filteredAssets as ExportAsset[]));
+    const link = document.createElement("a");
+    link.href = url;
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+    link.download = `AK-assets-${today}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  // The "Export Excel" tile is in AdminNav, outside this component
+  useEffect(() => {
+    window.addEventListener(EXPORT_ASSETS_EVENT, exportExcel);
+    return () => window.removeEventListener(EXPORT_ASSETS_EVENT, exportExcel);
   });
 
   const handleDelete = async (id: string, code: string) => {
@@ -297,6 +410,61 @@ export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin
             )}
           </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setShowAdvanced((v) => !v)}
+          aria-expanded={showAdvanced}
+          aria-controls="advanced-filters"
+          className="mt-4 inline-flex items-center gap-2 text-xs font-bold text-white/60 hover:text-accent transition-colors cursor-pointer"
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5 text-accent" aria-hidden />
+          ค้นหาขั้นสูง
+          {advancedCount > 0 && (
+            <span className="min-w-5 h-5 px-1.5 inline-flex items-center justify-center rounded-full bg-accent text-primary-dark text-[10px] font-black">{advancedCount}</span>
+          )}
+          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAdvanced ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+
+        {showAdvanced && (
+          <div id="advanced-filters" className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-12 gap-4 mt-3 pt-4 border-t border-white/10">
+            {COUNT_FILTERS.map(({ key, label, unit, max }) => (
+              <div key={key} className="lg:col-span-2 space-y-1.5 w-full">
+                <label htmlFor={`filter-${key}`} className="text-[11px] font-bold text-white/40 uppercase tracking-wider block whitespace-nowrap truncate">{label}</label>
+                <select
+                  id={`filter-${key}`}
+                  value={advanced[key]}
+                  onChange={(e) => setAdvanced((prev) => ({ ...prev, [key]: e.target.value }))}
+                  className="w-full h-11 bg-black/45 border border-white/10 rounded-xl px-4 text-sm text-white cursor-pointer focus:outline-none focus:border-accent appearance-none"
+                >
+                  <option className="bg-[#112240]" value="">ไม่ระบุ</option>
+                  {Array.from({ length: max }, (_, i) => i + 1).map((n) => (
+                    <option key={n} className="bg-[#112240]" value={n}>{n} {unit}ขึ้นไป</option>
+                  ))}
+                </select>
+              </div>
+            ))}
+            {SIZE_FILTERS.map(({ min, max, name, unit }) => (
+              <div key={min} className="sm:col-span-3 lg:col-span-3 space-y-1.5 w-full">
+                <span className="text-[11px] font-bold text-white/40 uppercase tracking-wider block whitespace-nowrap truncate">{name} ({unit})</span>
+                <div className="flex items-center gap-2">
+                  {([[min, "ต่ำสุด"], [max, "สูงสุด"]] as const).map(([key, hint]) => (
+                    <input
+                      key={key}
+                      type="text"
+                      inputMode="numeric"
+                      aria-label={`${name}${hint}`}
+                      placeholder={hint}
+                      value={advanced[key]}
+                      onChange={(e) => setAdvanced((prev) => ({ ...prev, [key]: formatNumberWithCommas(e.target.value) }))}
+                      className="w-full min-w-0 h-11 bg-black/45 border border-white/10 rounded-xl px-4 text-sm text-white placeholder-white/30 focus:outline-none focus:border-accent transition-all"
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         {hasApplied && (
           <p className="text-xs text-white/50 mt-3">
             พบ <span className="font-bold text-accent">{filteredAssets.length}</span> จาก {assets.length} รายการ
@@ -373,6 +541,15 @@ export default function ManageAssetsClient({ initialAssets, currentLang, isAdmin
                     </Link>
                     <div className="text-[10px] text-accent/80 font-bold mt-1 uppercase tracking-wider">
                       {ASSET_TYPE_LABELS[asset.type as string] || asset.type}
+                    </div>
+                    <div className="text-[10px] text-white/45 mt-0.5">
+                      {[
+                        asset.noBedroom ? `${asset.noBedroom} นอน` : "",
+                        asset.noBathroom ? `${asset.noBathroom} น้ำ` : "",
+                        asset.parkingLot ? `จอด ${asset.parkingLot}` : "",
+                        asset.usableArea ? `${Number(asset.usableArea).toLocaleString()} ตร.ม.` : "",
+                        asset.landSize ? `ที่ดิน ${Number(asset.landSize).toLocaleString()} ตร.วา` : "",
+                      ].filter(Boolean).join(" · ")}
                     </div>
                   </td>
                   {/* owner: private contact details, admins only */}

@@ -59,7 +59,7 @@ export default async function ManageAssetsPage({ params }: { params: Promise<{ l
               </dl>
             </div>
 
-            <AdminNav variant="grid" />
+            <AdminNav variant="grid" isAdmin={(session.user as { role?: string })?.role === "ADMIN"} />
           </div>
 
           <ManageAssetsClient

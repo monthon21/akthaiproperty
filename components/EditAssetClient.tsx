@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter, useParams } from "next/navigation";
 import Link from "next/link";
-import { updateAssetAction } from "@/lib/actions/asset";
+import { updateAssetAction, toggleAssetAvailabilityAction } from "@/lib/actions/asset";
 import { deleteAssetAction } from "@/lib/actions/asset";
 import { useProjectTemplateAutocomplete, templatePlacesToAssetPlaces, ProjectTemplateOption } from "@/lib/useProjectTemplateAutocomplete";
 import { getProjectTemplatesListAction } from "@/lib/actions/project-template";
@@ -20,7 +20,7 @@ import LandSizeInput from "@/components/LandSizeInput";
 import PlaceNameInput from "@/components/PlaceNameInput";
 import NearbyAutoMatch from "@/components/NearbyAutoMatch";
 import FormSectionNav, { FormSection } from "@/components/FormSectionNav";
-import { FileText, Banknote, Handshake, Sparkles, MapPin, UserRound, Navigation, Images, History, ClipboardCheck } from "lucide-react";
+import { FileText, Banknote, Handshake, Sparkles, MapPin, UserRound, Navigation, Images, History, ClipboardCheck, EyeOff, Eye } from "lucide-react";
 import { formatDecimalInput, stripCommas, formatLandSize, formatThaiPhone, DATE_LOCALE } from "@/lib/format";
 import SpecFieldsGroup from "@/components/SpecFieldsGroup";
 import { isIndustrialType, isCondoType, condoFieldsFor, publicTypeSpecFields, parseSpecs, formatSpecs, IndustrialSpecs, INDUSTRIAL_SPEC_FIELDS, RENT_TERM_FIELDS, SALE_TERM_FIELDS } from "@/lib/assetSpecs";
@@ -59,6 +59,7 @@ interface DBAsset {
   isRent: boolean;
   isSell: boolean;
   isAvailable: boolean;
+  isDraft: boolean;
   isRecommended: boolean;
   type: AssetType;
   sellPrice: any;
@@ -356,6 +357,23 @@ export default function EditAssetClient({ asset }: EditAssetClientProps) {
   };
 
 
+  // Takes the listing off the site (or puts it back) right away; the form itself is not saved
+  const [isAvailable, setIsAvailable] = useState(asset.isAvailable);
+  const [isToggling, setIsToggling] = useState(false);
+  const toggleAvailability = async () => {
+    const next = !isAvailable;
+    setIsToggling(true);
+    try {
+      const result = await toggleAssetAvailabilityAction(asset.id, next);
+      if (result.success) setIsAvailable(next);
+      else window.alert(result.error || "เปลี่ยนสถานะประกาศไม่สำเร็จ");
+    } catch {
+      window.alert("เปลี่ยนสถานะประกาศไม่สำเร็จ กรุณาลองใหม่");
+    } finally {
+      setIsToggling(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent, isDrafting: boolean = false) => {
     e.preventDefault();
     setError("");
@@ -439,19 +457,40 @@ export default function EditAssetClient({ asset }: EditAssetClientProps) {
   return (
     <>
       <div className="max-w-6xl mx-auto px-6">
-      <div className="flex justify-between items-center mb-8">
+      <div className="flex flex-wrap justify-between items-center gap-4 mb-8">
         <div>
           <span className="text-[10px] font-bold text-accent uppercase tracking-[0.4em] block mb-1">
             Admin Console
           </span>
           <h1 className="text-3xl font-black tracking-tight">แก้ไขข้อมูลทรัพย์สิน (Edit Asset)</h1>
         </div>
-        <Link
-          href="/"
-          className="text-xs font-bold text-white/50 hover:text-accent tracking-widest uppercase transition-colors"
-        >
-          กลับหน้าหลัก
-        </Link>
+        <div className="flex flex-wrap items-center gap-4">
+          <span role="status" className="inline-flex items-center gap-2 text-xs font-bold text-white/70">
+            <span className={`w-2 h-2 rounded-full ${asset.isDraft ? "bg-amber-400" : isAvailable ? "bg-emerald-400" : "bg-white/30"}`} aria-hidden />
+            {asset.isDraft ? "แบบร่าง" : isAvailable ? "ออนไลน์อยู่" : "ปิดประกาศแล้ว"}
+          </span>
+          {!asset.isDraft && (
+            <button
+              type="button"
+              onClick={toggleAvailability}
+              disabled={isToggling}
+              className={`h-10 px-4 inline-flex items-center gap-2 rounded-xl border text-xs font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-wait ${
+                isAvailable
+                  ? "border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20"
+              }`}
+            >
+              {isAvailable ? <EyeOff className="w-4 h-4" aria-hidden /> : <Eye className="w-4 h-4" aria-hidden />}
+              {isToggling ? "กำลังบันทึก..." : isAvailable ? "ปิดประกาศ" : "เปิดประกาศอีกครั้ง"}
+            </button>
+          )}
+          <Link
+            href="/"
+            className="text-xs font-bold text-white/50 hover:text-accent tracking-widest uppercase transition-colors"
+          >
+            กลับหน้าหลัก
+          </Link>
+        </div>
       </div>
 
       <div className="lg:grid lg:grid-cols-[212px_minmax(0,1fr)] lg:gap-6 items-start">
