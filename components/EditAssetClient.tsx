@@ -1262,7 +1262,7 @@ export default function EditAssetClient({ asset }: EditAssetClientProps) {
               <p className="text-[10px] text-white/30 -mt-2">
                 อัพโหลดรูปได้หลายไฟล์ — ต้องเลือก Feature Image 1 รูปก่อนบันทึก
               </p>
-              <ImageUploader images={images} onChange={setImages} folder={formData.code || "temp"} />
+              <ImageUploader images={images} onChange={setImages} folder={formData.code || "temp"} hint={{ type: formData.type, title: formData.title }} />
               {/* for re-posting this listing on other sites (LivingInsider etc.): all photos in one file, cover first */}
               <DownloadPhotosButton code={formData.code} photos={images} />
             </div>
