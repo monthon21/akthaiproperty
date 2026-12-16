@@ -2,6 +2,7 @@
 
 import { useState, useRef, useCallback } from "react";
 import Image from "next/image";
+import { suggestPhotoOrderAction } from "@/lib/actions/photo-order";
 
 export interface ImageItem {
   imageUrl: string;
@@ -12,7 +13,13 @@ interface ImageUploaderProps {
   images: ImageItem[];
   onChange: (images: ImageItem[]) => void;
   folder?: string;
+  /** Helps the AI pick the right cover, e.g. front of house vs. condo living room. */
+  hint?: { type?: string; title?: string };
 }
+
+// The first photo is always the cover (isFeature): the listing page, cards and share images use it.
+const withCoverFirst = (list: ImageItem[]): ImageItem[] =>
+  list.map((img, i) => ({ ...img, isFeature: i === 0 }));
 
 const resizeImage = (file: File, maxWidth: number = 2048): Promise<File> => {
   return new Promise((resolve) => {
@@ -67,8 +74,11 @@ const resizeImage = (file: File, maxWidth: number = 2048): Promise<File> => {
   });
 };
 
-export default function ImageUploader({ images, onChange, folder }: ImageUploaderProps) {
+export default function ImageUploader({ images, onChange, folder, hint }: ImageUploaderProps) {
   const [isDragOver, setIsDragOver] = useState(false);
+  const [aiStatus, setAiStatus] = useState<"" | "working" | "done">("");
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
   const [uploadingCount, setUploadingCount] = useState(0);
   const [uploadError, setUploadError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -104,14 +114,17 @@ export default function ImageUploader({ images, onChange, folder }: ImageUploade
         const newImages: ImageItem[] = [];
 
         results.forEach((url) => {
-          if (url) {
-            const isFirst = images.length === 0 && newImages.length === 0;
-            newImages.push({ imageUrl: url, isFeature: isFirst });
-          }
+          if (url) newImages.push({ imageUrl: url, isFeature: false });
         });
 
         if (newImages.length > 0) {
-          onChange([...images, ...newImages]);
+          const next = withCoverFirst([...imagesRef.current, ...newImages]);
+          onChange(next);
+          // First batch of photos for this listing: let AI put the front of the house first right away.
+          if (imagesRef.current.length === 0 && next.length > 1) {
+            imagesRef.current = next;
+            runAiOrder();
+          }
         }
       } catch (err) {
         console.error("Error processing files:", err);
@@ -120,8 +133,29 @@ export default function ImageUploader({ images, onChange, folder }: ImageUploade
         setUploadingCount((n) => n - arr.length);
       }
     },
-    [images, onChange]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [onChange]
   );
+
+  const runAiOrder = async () => {
+    const urls = imagesRef.current.map((img) => img.imageUrl);
+    if (urls.length < 2) return;
+    setUploadError("");
+    setAiStatus("working");
+    const res = await suggestPhotoOrderAction(urls, hint);
+    if (!res.success) {
+      setAiStatus("");
+      setUploadError(res.error);
+      return;
+    }
+    // Apply the order to the latest list (photos added or removed meanwhile are kept/dropped correctly).
+    const current = imagesRef.current;
+    const byUrl = new Map(current.map((img) => [img.imageUrl, img]));
+    const sorted = res.order.filter((u) => byUrl.has(u)).map((u) => byUrl.get(u)!);
+    const extra = current.filter((img) => !res.order.includes(img.imageUrl));
+    onChange(withCoverFirst([...sorted, ...extra]));
+    setAiStatus("done");
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
@@ -143,15 +177,20 @@ export default function ImageUploader({ images, onChange, folder }: ImageUploade
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
   const handleSetFeature = (idx: number) => {
-    onChange(images.map((img, i) => ({ ...img, isFeature: i === idx })));
+    const reordered = [images[idx], ...images.filter((_, i) => i !== idx)];
+    onChange(withCoverFirst(reordered));
+  };
+
+  const handleMove = (idx: number, delta: number) => {
+    const target = idx + delta;
+    if (target < 0 || target >= images.length) return;
+    const reordered = [...images];
+    [reordered[idx], reordered[target]] = [reordered[target], reordered[idx]];
+    onChange(withCoverFirst(reordered));
   };
 
   const handleRemove = (idx: number) => {
-    const updated = images.filter((_, i) => i !== idx);
-    if (images[idx].isFeature && updated.length > 0) {
-      updated[0] = { ...updated[0], isFeature: true };
-    }
-    onChange(updated);
+    onChange(withCoverFirst(images.filter((_, i) => i !== idx)));
   };
 
   const handleDragStartImage = (e: React.DragEvent, index: number) => {
@@ -174,8 +213,8 @@ export default function ImageUploader({ images, onChange, folder }: ImageUploade
     const reordered = [...images];
     const [draggedItem] = reordered.splice(draggedIdx, 1);
     reordered.splice(targetIndex, 0, draggedItem);
-    
-    onChange(reordered);
+
+    onChange(withCoverFirst(reordered));
     setDraggedIdx(null);
   };
 
@@ -249,6 +288,32 @@ export default function ImageUploader({ images, onChange, folder }: ImageUploade
         </p>
       )}
 
+      {/* AI cover + order */}
+      {images.length > 1 && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <button
+            type="button"
+            onClick={runAiOrder}
+            disabled={aiStatus === "working" || isUploading}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent text-primary-dark text-xs font-bold px-4 py-2.5 hover:bg-accent/90 disabled:opacity-50 cursor-pointer"
+          >
+            {aiStatus === "working" ? (
+              <>
+                <span className="w-3.5 h-3.5 rounded-full border-2 border-primary-dark border-t-transparent animate-spin" />
+                AI กำลังเรียงรูป...
+              </>
+            ) : (
+              <>✨ ให้ AI เลือกรูปปกและเรียงรูป</>
+            )}
+          </button>
+          <p className="text-[10px] text-white/40">
+            {aiStatus === "done"
+              ? "เรียงแล้ว: หน้าบ้านเป็นรูปปก ตามด้วยภายนอก ห้องรับแขก ครัว ห้องนอน ห้องน้ำ สวน ตรวจดูแล้วกดบันทึก"
+              : "รูปแรกคือรูปปก ใช้ปุ่ม ◀ ▶ เลื่อนลำดับ หรือ ⭐ ตั้งเป็นรูปปก"}
+          </p>
+        </div>
+      )}
+
       {/* Image Grid */}
       {images.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
@@ -280,7 +345,7 @@ export default function ImageUploader({ images, onChange, folder }: ImageUploade
                 {/* Feature badge */}
                 {img.isFeature && (
                   <div className="absolute top-1.5 left-1.5 bg-accent text-primary-dark text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full shadow">
-                    ⭐ Featured
+                    ⭐ รูปปก
                   </div>
                 )}
                 {/* Drag Handle Indicator */}
@@ -298,7 +363,7 @@ export default function ImageUploader({ images, onChange, folder }: ImageUploade
                       onClick={(e) => { e.stopPropagation(); handleSetFeature(idx); }}
                       className="w-full text-[9px] font-bold uppercase tracking-wider bg-accent text-primary-dark rounded-lg py-1.5 hover:bg-accent/90 transition-colors cursor-pointer"
                     >
-                      ⭐ Set as Feature
+                      ⭐ ตั้งเป็นรูปปก
                     </button>
                   )}
                   <button
@@ -312,11 +377,19 @@ export default function ImageUploader({ images, onChange, folder }: ImageUploade
                 </div>
               </div>
 
-              {/* Caption */}
-              <div className="px-2 py-1.5 bg-black/40">
-                <p className={`text-[9px] font-bold uppercase tracking-wider truncate ${img.isFeature ? "text-accent" : "text-white/40"}`}>
-                  {img.isFeature ? "Feature Image" : `ภาพที่ ${idx + 1}`}
+              {/* Caption + touch-friendly controls (hover/drag don't work on phones) */}
+              <div className="px-1.5 py-1 bg-black/40 flex items-center gap-1">
+                <p className={`flex-1 text-[9px] font-bold uppercase tracking-wider truncate ${img.isFeature ? "text-accent" : "text-white/40"}`}>
+                  {img.isFeature ? "รูปปก" : `ภาพที่ ${idx + 1}`}
                 </p>
+                {!img.isFeature && (
+                  <button type="button" title="ตั้งเป็นรูปปก" onClick={() => handleSetFeature(idx)}
+                    className="w-6 h-6 rounded-md bg-white/5 hover:bg-accent/30 text-[11px] cursor-pointer">⭐</button>
+                )}
+                <button type="button" title="เลื่อนไปก่อน" disabled={idx === 0} onClick={() => handleMove(idx, -1)}
+                  className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/15 text-[10px] text-white/70 disabled:opacity-20 cursor-pointer">◀</button>
+                <button type="button" title="เลื่อนไปหลัง" disabled={idx === images.length - 1} onClick={() => handleMove(idx, 1)}
+                  className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/15 text-[10px] text-white/70 disabled:opacity-20 cursor-pointer">▶</button>
               </div>
             </div>
           ))}
@@ -326,12 +399,12 @@ export default function ImageUploader({ images, onChange, folder }: ImageUploade
       {/* Validation hint */}
       {images.length > 0 && !images.some(i => i.isFeature) && (
         <p className="text-[10px] text-amber-400/80 bg-amber-500/10 border border-amber-500/20 rounded-xl px-4 py-2.5">
-          ⚠ กรุณา Hover ที่รูปภาพแล้วกด &quot;Set as Feature&quot; เพื่อกำหนดรูปหลัก 1 รูป
+          ⚠ กรุณากด ⭐ ที่รูปที่ต้องการเป็นรูปปก
         </p>
       )}
       {images.length > 0 && images.some(i => i.isFeature) && (
         <p className="text-[10px] text-accent/70 bg-accent/5 border border-accent/15 rounded-xl px-4 py-2.5">
-          ✓ มีรูปภาพ {images.length} รูป — กำหนด Feature Image แล้ว (คุณสามารถลากสลับตำแหน่งเพื่อเรียงลำดับภาพได้)
+          ✓ มีรูปภาพ {images.length} รูป — รูปแรกเป็นรูปปก (ลากสลับ หรือใช้ปุ่ม ◀ ▶ เพื่อเรียงลำดับ)
         </p>
       )}
     </div>

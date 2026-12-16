@@ -1030,7 +1030,7 @@ export default function AddNewAssetPage() {
                   อัพโหลดรูปได้สูงสุดครั้งละ 20 ไฟล์ โดยที่ขนาดไฟล์สูงสุดคือ 10MB และ ต้องเลือก Feature Image 1 รูป ก่อนบันทึก
                 </p>
                 {formData.code ? (
-                  <ImageUploader images={images} onChange={setImages} folder={formData.code || "temp"} />
+                  <ImageUploader images={images} onChange={setImages} folder={formData.code || "temp"} hint={{ type: formData.type, title: formData.title }} />
                 ) : (
                   <div className="h-28 flex items-center justify-center border-2 border-dashed border-white/10 rounded-2xl bg-black/25">
                     <span className="text-xs text-white/40 animate-pulse">กำลังเตรียมรหัสทรัพย์สำหรับจัดเก็บ...</span>
